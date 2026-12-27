@@ -26,7 +26,7 @@ Claude when working on any code that touches game logic.
 | Top    | `EMPTY`, `STATIC`, `PHIL`, `GOAL`, `MOVE_ONE`, `ICE`, `BOUNCE`, `SPIKE` |
 
 A cell may be expressed either as a bare `BlockType` string or as a `BlockSpec`
-object (`{ type, can_destroy_spike?, is_destroyed_by_spike?, spiked_faces? }`)
+object (`{ type, can_destroy_spike?, is_destroyed_by_spike?, spiked_faces?, capacity? }`)
 when it needs per-block overrides — see **Block Properties** and **SPIKE** below.
 
 ---
@@ -40,7 +40,7 @@ when it needs per-block overrides — see **Block Properties** and **SPIKE** bel
 * Phil can enter a cell if **all** conditions hold:
   1. The top-layer cell is `EMPTY`, `PHIL`, or `GOAL` (nothing blocking him).
   2. The bottom-layer cell is walkable: not `HOLE` (unless filled), not
-     `STATIC`, not `QUICKSAND` with fewer than 2 blocks pushed in, and not an
+     `STATIC`, not `QUICKSAND` that still needs blocks (see its `capacity`), and not an
      intact `SPIKE_FLOOR`.
   3. No live spike face of an adjacent `SPIKE` block points at the cell (see
      **SPIKE**).
@@ -57,7 +57,7 @@ flood-fill from Phil's position.
 
 ## Player Moves
 
-A **move** is the player pushing one movable top-layer block one step in a
+A **move** is the player pushing one movable top-layer block in a
 cardinal direction (up / down / left / right).
 
 Only `MOVE_ONE` and `ICE` blocks can be pushed directly by the player.
@@ -99,20 +99,23 @@ Win target.  Treated as walkable for flood-fill purposes (Phil can "enter" it).
 * Player can push in any of the 4 directions.
 * Slides **exactly one cell**.
 * If the destination top cell is occupied or out-of-bounds, the move is illegal.
-* If the destination bottom cell is `HOLE`: block falls through → hole becomes
-  solid walkable floor (treated as `EMPTY` from that point on).
+* If the destination bottom cell is `HOLE`: the block falls in and **replaces the
+  hole**, becoming solid walkable floor (treated as `EMPTY` from that point on).
 * If the destination bottom cell is `QUICKSAND`: block is consumed, quicksand
   fill count increments (see Quicksand below).
 * If the destination bottom cell is `ICE_FLOOR` or a runtime-ice-filled hole:
-  the block keeps sliding (see Ice Sliding below).
+  the block goes farther (see Sliding below).
 
 ### ICE (Ice Block)
-* Behaves like `MOVE_ONE` with one extra rule:
-* When an ICE block falls into a `HOLE`, the hole is filled **with ice** — the
-  cell becomes slippery at runtime (tracked in solver state as `ice_holes_filled`,
-  distinct from `holes_filled`).
-* Ice-filled cells cause subsequent top-layer blocks that would land there to
-  keep sliding (same as `ICE_FLOOR`).
+* Player can push in any of the 4 directions.
+* Moves **two cells**, or one if the second is blocked.  If the first cell is
+  blocked, the move is illegal.
+* If either cell it enters is a `HOLE` or unfilled `QUICKSAND`, it falls in
+  there, even on its first cell.
+* When it falls into a `HOLE` it **replaces the hole**: the ice block is now the
+  floor of that cell, which is walkable and slippery, exactly like `ICE_FLOOR`.
+  (The solver tracks these cells in `ice_holes_filled`, distinct from
+  `holes_filled`.)
 
 ### BOUNCE (Bumper)
 * **Cannot** be moved directly by the player.
@@ -120,10 +123,13 @@ Win target.  Treated as walkable for flood-fill purposes (Phil can "enter" it).
   BOUNCE block (the block lands next to the bumper).
 * If another movable block exists on the **opposite side** of the BOUNCE block
   along the same axis, that block is bumped one cell further in the direction
-  of the incoming block.
+  of the incoming block.  This is one cell for `ICE` too; its two-cell move
+  applies only to player pushes.
 * The bump is part of the same player move (not an additional move).
 * The bumped block itself may trigger further interactions (spike destruction,
-  hole fill, etc.) but does **not** chain another bumper interaction.
+  hole fill, etc.).
+* **Bumps chain**: if the bumped block lands next to another bumper, that bumper
+  bumps the block on its far side too, and so on, all within the same move.
 
 ### SPIKE
 A spike block is a cube with up to **five independently spiked faces**: `UP`,
@@ -175,27 +181,27 @@ slide through it (acts as a wall for block movement).
 
 ### HOLE
 * Phil cannot stand on or cross a hole.
-* A top-layer block that slides over a hole **falls through**:
-  * `MOVE_ONE` / other non-ice movable blocks: hole becomes solid (`EMPTY`),
+* A top-layer block that enters a hole **falls in and replaces it**.  The hole is
+  gone, and the fallen block is the floor from then on; it can't be pushed:
+  * `MOVE_ONE` / other non-ice movable blocks: solid floor (same as `EMPTY`),
     walkable by Phil.
-  * `ICE` block: hole becomes an ice-filled cell (slippery — tracked separately
-    in solver state).
+  * `ICE` block: slippery floor (same as `ICE_FLOOR`; tracked separately in
+    solver state).
 * A filled hole is walkable from the next move onward.
 
 ### QUICKSAND
-* Phil cannot cross until **exactly 2** top-layer blocks have fallen into it.
+* Phil cannot cross until enough top-layer blocks have fallen into it: the
+  cell's `capacity`, which is configurable per block and defaults to **2**.
 * The solver tracks the fill count per quicksand cell in `quicksand_counts`.
-* At fill count ≥ 2 the cell is walkable (treated as `EMPTY`).
+* Once the fill count reaches `capacity` the cell is walkable (treated as `EMPTY`).
 
 ### ICE_FLOOR
+* An ice block that is part of the floor, whether authored in the level or fallen
+  into a hole.
 * Phil can walk over it normally.
-* Top-layer blocks that would land on an `ICE_FLOOR` cell **keep sliding** in
-  the same direction until they:
-  * Hit a wall / board boundary.
-  * Hit another top-layer block.
-  * Hit a `STATIC` bottom cell.
-  * Reach a non-ice bottom cell (they land there).
-  * Reach an unfilled `HOLE` or `QUICKSAND` (they fall through at that point).
+* A top-layer block whose move would **end** on an `ICE_FLOOR` cell goes one cell
+  farther, repeating while it is still on ice.  See **Sliding** below.
+* Crossing ice partway through a move (an `ICE` block's first cell) adds nothing.
 
 ### SPIKE_FLOOR (Ground-Level Spike)
 A spike embedded in the floor, exposing only its top (`UP`) face.
@@ -214,29 +220,32 @@ A spike embedded in the floor, exposing only its top (`UP`) face.
 
 ---
 
-## Ice Sliding — Detailed Rules
+## Sliding — Detailed Rules
 
-Ice sliding applies when a block's computed landing cell has an ice surface:
-either an `ICE_FLOOR` cell or a hole that was previously filled by an `ICE`
-block (tracked in `ice_holes_filled`).
+Every push gives a block a number of steps: 1 for `MOVE_ONE`, 2 for `ICE`, and 1
+for any block moved by a bumper.  A floor cell is *ice* if it is `ICE_FLOOR` or a
+hole that an `ICE` block replaced (tracked in `ice_holes_filled`).
 
-Algorithm (`compute_destination`):
-1. Compute the first step from the pushed block's position.
-2. If the first step is blocked (top block, `STATIC` floor, or out-of-bounds):
-   the move is illegal.
-3. If the first-step floor is an unfilled `HOLE` or `QUICKSAND`: block falls
-   immediately (`FALL` result).
-4. If the first-step floor is ice (either `ICE_FLOOR` or in `ice_holes_filled`):
-   enter sliding loop — keep advancing one cell at a time until a stop
-   condition is met.
-5. Stop conditions (block lands before / at the stopping cell):
-   * Next cell is out-of-bounds → land at current cell.
-   * Next cell has a top-layer block → land at current cell.
-   * Next cell's floor is `STATIC` → land at current cell.
-   * Next cell's floor is non-ice, non-hole → land at next cell.
-   * Next cell's floor is an unfilled `HOLE`/`QUICKSAND` → fall at next cell.
+Algorithm (`_compute_destination`), while the block has steps left:
+1. Look at the next cell.  If it is out-of-bounds, holds a top-layer block, or
+   has a `STATIC` floor, stop at the current cell.  If the block has not moved at
+   all, the move is illegal.  (Live `SPIKE` faces and intact `SPIKE_FLOOR` cells
+   are collisions instead; see those sections.)
+2. Enter the cell and use up one step.
+3. If its floor is an unfilled `HOLE` or `QUICKSAND`, the block falls in there
+   and the move ends, whatever steps remain.
+4. If no steps remain and the floor is ice, the block gains one more step.
 
----
+Examples on a clear row, starting at column 0:
+
+| Block | Floor | Ends at |
+|-------|-------|---------|
+| `MOVE_ONE` | plain | column 1 |
+| `MOVE_ONE` | ice at 1 | column 2 |
+| `ICE` | plain | column 2 |
+| `ICE` | ice at 1 only | column 2 |
+| `ICE` | ice at 2 | column 3 |
+| `ICE` | hole at 1 | replaces the hole at 1 |
 
 ## Solver Notes
 

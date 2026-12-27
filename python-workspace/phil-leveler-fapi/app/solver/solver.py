@@ -2,7 +2,8 @@
 Phil level.
 
 A "move" is the player pushing one movable top-layer block (MOVE_ONE or ICE)
-one step in a cardinal direction.  The level is won when a continuous
+in a cardinal direction: MOVE_ONE travels one cell and ICE two, and either goes
+farther on ice floor.  The level is won when a continuous
 orthogonal path of Phil-walkable cells connects the PHIL cell to the GOAL
 cell on the top layer (flood-fill check after every move).
 
@@ -350,10 +351,10 @@ def _effective_floor(
 
 
 def _is_slippery_floor(floor: BlockType) -> bool:
-    """Return True if the floor type causes top-layer blocks to keep sliding.
+    """Return True if a block that runs out of steps here goes one cell farther.
 
     Both ICE_FLOOR (placed at design time) and the runtime equivalent created
-    when an ICE block fills a HOLE cause sliding.  Phil is unaffected.
+    when an ICE block fills a HOLE are slippery.  Phil is unaffected.
     """
     return floor == BlockType.ICE_FLOOR
 
@@ -412,7 +413,7 @@ def _is_phil_walkable(
 
 
 # ---------------------------------------------------------------------------
-# Block destination computation (includes ice sliding + spike encounters)
+# Block destination computation (includes steps, ice + spike encounters)
 # ---------------------------------------------------------------------------
 
 
@@ -425,24 +426,27 @@ def _compute_destination(
     ice_holes_filled: frozenset[Pos],
     quicksand_counts: QuicksandCounts,
     floor_spikes_destroyed: frozenset[Pos],
+    steps: int = 1,
 ) -> Optional[tuple]:
     """Compute where a pushed block ends up, before block-specific resolution.
 
-    Handles one-step movement, ice sliding, and the *geometry* of spike
-    encounters.  Whether a spike face is destroyed and whether the block
-    survives depends on the block's own properties and is resolved by the
-    caller (:func:`_apply_move`).
+    Handles stepping, ice sliding, and the *geometry* of spike encounters.
+    Whether a spike face is destroyed and whether the block survives depends on
+    the block's own properties and is resolved by the caller
+    (:func:`_apply_move`).
 
-    Stopping / outcome conditions (checked at each step):
-    - Out-of-bounds → land at the current cell (or illegal on the first step).
-    - Next cell is a SPIKE whose struck face is still spiked → ``("SPIKE", r, c)``.
-    - Next cell is a SPIKE whose struck face is already clear, or any other
-      non-EMPTY top block → it acts as a wall; stop at the current cell.
-    - Next floor is STATIC → wall; stop at the current cell.
-    - Next floor is an unfilled HOLE / QUICKSAND → ``("FALL", r, c)``.
-    - Next floor is an intact SPIKE_FLOOR → ``("FLOOR_SPIKE", r, c)``.
-    - Next floor is non-slippery → ``("LAND", r, c)``.
-    - Next floor is slippery → keep sliding.
+    The block has *steps* steps to take; the caller chooses the number (see
+    :func:`_apply_move`).  While it has steps left, the next cell is examined:
+    - Out-of-bounds → stop at the current cell.
+    - SPIKE whose struck face is still spiked → ``("SPIKE", r, c)``.
+    - SPIKE whose struck face is already clear, or any other non-EMPTY top
+      block → it acts as a wall; stop at the current cell.
+    - STATIC floor → wall; stop at the current cell.
+    - Intact SPIKE_FLOOR → ``("FLOOR_SPIKE", r, c)``.
+    - Otherwise the block enters the cell, using one step.
+    - Unfilled HOLE / QUICKSAND → ``("FALL", r, c)``, whatever steps remain.
+    - No steps left and the floor is slippery → one more step.  Ice crossed
+      while steps remain adds nothing.
 
     Returns one of ``("LAND"|"FALL"|"SPIKE"|"FLOOR_SPIKE", row, col)`` or None
     if the move is entirely blocked (the block cannot advance and nothing else
@@ -452,69 +456,41 @@ def _compute_destination(
     cur_row, cur_col = block_pos
     hit_face = _HIT_FACE[direction]
 
-    # --- First step (a move must advance at least one cell). ---------------
-    next_row, next_col = cur_row + dr, cur_col + dc
-    if not _in_bounds(top, next_row, next_col):
-        return None  # Can't move off the board.
-
-    next_cell = top[next_row][next_col]
-    if next_cell.type == BlockType.SPIKE:
-        if hit_face in next_cell.spiked_faces:
-            return ("SPIKE", next_row, next_col)
-        return None  # Spike face already gone — acts as a wall on step one.
-    if next_cell.type != BlockType.EMPTY:
-        return None  # Destination occupied by another block.
-
-    next_floor = _effective_floor(
-        next_row,
-        next_col,
-        bottom,
-        holes_filled,
-        ice_holes_filled,
-        quicksand_counts,
-        floor_spikes_destroyed,
-    )
-    if next_floor == BlockType.STATIC:
-        return None  # Can't slide into an iron floor cell.
-    if next_floor in (BlockType.HOLE, BlockType.QUICKSAND):
-        return ("FALL", next_row, next_col)
-    if next_floor == BlockType.SPIKE_FLOOR:
-        return ("FLOOR_SPIKE", next_row, next_col)
-
-    # Block lands on the first step; if the floor is slippery it keeps going.
-    cur_row, cur_col = next_row, next_col
-
-    while _is_slippery_floor(next_floor):
-        peek_row, peek_col = cur_row + dr, cur_col + dc
-        if not _in_bounds(top, peek_row, peek_col):
+    while steps > 0:
+        next_row, next_col = cur_row + dr, cur_col + dc
+        if not _in_bounds(top, next_row, next_col):
             break  # Wall — stop here.
 
-        peek_cell = top[peek_row][peek_col]
-        if peek_cell.type == BlockType.SPIKE:
-            if hit_face in peek_cell.spiked_faces:
-                return ("SPIKE", peek_row, peek_col)
-            break  # Spike face gone — acts as a wall; stop at current cell.
-        if peek_cell.type != BlockType.EMPTY:
-            break  # Blocked by another top-layer block — stop here.
+        next_cell = top[next_row][next_col]
+        if next_cell.type == BlockType.SPIKE and hit_face in next_cell.spiked_faces:
+            return ("SPIKE", next_row, next_col)
+        if next_cell.type != BlockType.EMPTY:
+            break  # Another block, or a spike whose struck face is clear.
 
-        peek_floor = _effective_floor(
-            peek_row,
-            peek_col,
+        next_floor = _effective_floor(
+            next_row,
+            next_col,
             bottom,
             holes_filled,
             ice_holes_filled,
             quicksand_counts,
             floor_spikes_destroyed,
         )
-        if peek_floor == BlockType.STATIC:
+        if next_floor == BlockType.STATIC:
             break  # Can't enter an iron floor cell — stop here.
-        if peek_floor in (BlockType.HOLE, BlockType.QUICKSAND):
-            return ("FALL", peek_row, peek_col)
-        if peek_floor == BlockType.SPIKE_FLOOR:
-            return ("FLOOR_SPIKE", peek_row, peek_col)
+        if next_floor == BlockType.SPIKE_FLOOR:
+            return ("FLOOR_SPIKE", next_row, next_col)
 
-        cur_row, cur_col = peek_row, peek_col
-        next_floor = peek_floor
+        cur_row, cur_col = next_row, next_col
+        steps -= 1
+
+        if next_floor in (BlockType.HOLE, BlockType.QUICKSAND):
+            return ("FALL", cur_row, cur_col)
+        if steps == 0 and _is_slippery_floor(next_floor):
+            steps = 1
+
+    if (cur_row, cur_col) == block_pos:
+        return None  # A move must advance at least one cell.
 
     return ("LAND", cur_row, cur_col)
 
@@ -529,11 +505,12 @@ def _apply_move(
     block_pos: Pos,
     direction: str,
     bottom: BottomGrid,
+    steps: Optional[int] = None,
 ) -> Optional[GameState]:
     """Apply a single player push and return the resulting GameState.
 
     Implements (in order):
-    1. Destination computation — including ice sliding and spike encounters.
+    1. Destination computation — including steps, ice sliding and spike encounters.
     2. FALL — hole fill or quicksand increment.
     3. LAND — place the block, then resolve any bumper interaction.
     4. SPIKE collision — destroy the struck face (if the block can) and consume
@@ -547,6 +524,8 @@ def _apply_move(
         block_pos: (row, col) of the block the player is pushing.
         direction: One of "up" / "down" / "left" / "right".
         bottom: Immutable bottom-layer grid.
+        steps: Number of steps the block is given.  Defaults to the player-push
+            count (2 for ICE, 1 for MOVE_ONE); bumpers pass 1.
 
     Returns:
         The new GameState, or None if the move is illegal or a no-op.
@@ -559,6 +538,9 @@ def _apply_move(
     if block_cell.type not in MOVABLE_TYPES:
         return None
 
+    if steps is None:
+        steps = 2 if block_cell.type == BlockType.ICE else 1
+
     dest = _compute_destination(
         block_pos,
         direction,
@@ -568,6 +550,7 @@ def _apply_move(
         state.ice_holes_filled,
         state.quicksand_counts,
         state.floor_spikes_destroyed,
+        steps,
     )
     if dest is None:
         return None  # Move is illegal.
@@ -749,7 +732,7 @@ def _resolve_bumper(
     # Bump the target by recursing.  _apply_move re-runs bumper resolution, so a
     # row of consecutive bumpers chains.  This terminates: every bump advances a
     # block strictly further along the fixed push direction on a finite board.
-    return _apply_move(state, (target_row, target_col), direction, bottom)
+    return _apply_move(state, (target_row, target_col), direction, bottom, steps=1)
 
 
 # ---------------------------------------------------------------------------

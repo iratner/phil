@@ -419,6 +419,72 @@ class TestIceBlock:
         assert result.top[0][4].type == BlockType.MOVE_ONE
 
 
+class TestIceTwoCellMove:
+    """A pushed ICE block gets two steps; MOVE_ONE and bumped blocks get one."""
+
+    @pytest.mark.parametrize(
+        "block, floor_row, expected_col",
+        [
+            (M, [E, E, E, E, E], 1),
+            (M, [E, F, E, E, E], 2),
+            (I, [E, E, E, E, E], 2),
+            (I, [E, F, E, E, E], 2),  # ice crossed mid-move adds nothing
+            (I, [E, E, F, E, E], 3),
+        ],
+    )
+    def test_distance_on_clear_row(self, block, floor_row, expected_col):
+        state = _state([[block, E, E, E, E]])
+        result = _apply_move(state, (0, 0), "right", _bottom([floor_row]))
+        assert result is not None
+        assert [c.type for c in result.top[0]].index(block) == expected_col
+
+    def test_falls_into_hole_on_first_cell(self):
+        state = _state([[I, E, E]])
+        result = _apply_move(state, (0, 0), "right", _bottom([[E, H, E]]))
+        assert result is not None
+        assert result.ice_holes_filled == frozenset({(0, 1)})
+        assert all(c.type == E for c in result.top[0])
+
+    def test_stops_after_one_cell_when_second_is_blocked(self):
+        state = _state([[I, E, S]])
+        result = _apply_move(state, (0, 0), "right", _bottom([[E, E, E]]))
+        assert result is not None
+        assert result.top[0][1].type == I
+
+    def test_illegal_when_first_cell_is_blocked(self):
+        state = _state([[I, S, E]])
+        assert _apply_move(state, (0, 0), "right", _bottom([[E, E, E]])) is None
+
+    def test_strikes_live_spike_on_second_cell(self):
+        state = _state([[I, E, _spike(Face.WEST, Face.UP)]])
+        result = _apply_move(state, (0, 0), "right", _bottom([[E, E, E]]))
+        assert result is not None
+        assert result.top[0][2].spiked_faces == frozenset({Face.UP})
+        assert result.top[0][0].type == E
+        assert result.top[0][1].type == E  # consumed
+
+    def test_surviving_block_stops_before_spike_on_second_cell(self):
+        ice = BlockSpec(type=I, is_destroyed_by_spike=False)
+        state = _state([[ice, E, _spike(Face.WEST, Face.UP)]])
+        result = _apply_move(state, (0, 0), "right", _bottom([[E, E, E]]))
+        assert result is not None
+        assert result.top[0][1].type == I
+        assert result.top[0][2].spiked_faces == frozenset({Face.UP})
+
+    def test_bumped_ice_moves_one_cell(self):
+        state = _state([[M, E, B, I, E, E]])
+        result = _apply_move(state, (0, 0), "right", _bottom([[E] * 6]))
+        assert result is not None
+        assert result.top[0][4].type == I
+        assert result.top[0][5].type == E
+
+    def test_solve_depends_on_two_cell_move(self):
+        """One push drops the ICE into the hole two cells below it."""
+        floor = [[E, E, E], [E, E, E], [E, H, E]]
+        top = [[S, I, S], [S, E, S], [P, E, G]]
+        _assert_solve(floor, top, 1)
+
+
 # ===========================================================================
 # 5. SPIKE block
 # ===========================================================================

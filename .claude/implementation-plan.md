@@ -22,7 +22,7 @@ class BlockType(str, Enum):
     PHIL = "phil"            # Phil's starting position (exactly one per level)
     GOAL = "goal"            # Win target (exactly one per level)
     MOVE_ONE = "move_one"    # Stone: slides exactly 1 space
-    ICE = "ice"              # Ice block: slides 1 space; slippery when it fills a hole
+    ICE = "ice"              # Ice block: moves 2 spaces; slippery floor once it replaces a hole
     BOUNCE = "bounce"        # Bumper: can't be directly moved; bumps opposite-side blocks
     SPIKE = "spike"          # Cube of up to 5 spiked faces; a can_destroy_spike block clears the struck face
 
@@ -87,16 +87,9 @@ spiked_faces)`; properties travel with the block as it moves.
 **`phil_can_reach_goal(state, phil_pos, goal_pos, bottom)`** — BFS/flood-fill from Phil's position; returns `True` if GOAL is reachable.
 
 **`compute_destination(block_pos, direction, top, bottom, holes_filled) -> tuple`**
-Returns the actual landing position for a moving block, accounting for ice-filled-hole sliding:
-
-1. Compute first step = block_pos + direction delta
-2. Spike encounters: a `SPIKE` whose struck face is live returns `("SPIKE", r, c)`; an intact `SPIKE_FLOOR` returns `("FLOOR_SPIKE", r, c)`.  A cleared spike face / any other non-empty top block / `STATIC` floor / out-of-bounds acts as a wall (or illegal on the first step)
-3. If first-step floor is an unfilled `"hole"`: return `("FALL", row, col)` — block falls in immediately
-4. If first-step floor is an ice-filled hole (`"ice"` in `holes_filled`): enter sliding loop
-   - Keep advancing one cell at a time in the same direction
-   - Stop (land) when: hitting wall, hitting a top block, hitting iron floor, or reaching non-ice-filled floor
-   - If the next cell is an unfilled hole while sliding: return `("FALL", row, col)` at that hole
-5. Otherwise return `("LAND", row, col)` at the furthest reachable non-ice cell
+Returns the actual landing position for a moving block, including sliding on ice
+and spike encounters. The step-by-step rules are in the "Sliding" section of
+`.claude/game-mechanics.md`; they are not repeated here so the two can't drift apart.
 
 **`apply_move(state, block_pos, direction, bottom) -> GameState | None`**
 Implements all movement rules in order:

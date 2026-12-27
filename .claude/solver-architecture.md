@@ -148,7 +148,7 @@ hashable. Any new config field added to `Cell` must be an **immutable** type
 ### Inside a move (`_apply_move`)
 
 1. `_compute_destination` computes where the pushed block ends up, handling
-   one-step movement, **ice sliding** (loop until a stop condition), and the
+   one-step (two for `ICE`) movement, **ice sliding** (loop until a stop condition), and the
    *geometry* of spike encounters. Returns a tagged result:
    `("LAND"|"FALL"|"SPIKE"|"FLOOR_SPIKE", row, col)` or `None`.
 2. Resolve by tag:
