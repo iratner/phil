@@ -64,13 +64,13 @@ The number of consectutive multpliers is tracked by a 3 faced cube. Each face is
 
 ##### Ice
 
-- blocks that move one space
-- When they fall into a hole on the first level, other blocks that are moved onto them keep sliding in the same direction
+- blocks that move two spaces, or one if the second space is blocked
+- When they fall into a hole on the first level they replace the hole. Any block whose move would end on top of them goes one space farther in the same direction, unless there is no space to go to
 
 ##### Bumper
 
 - stationary blocks.
-- When a block is moved into a cell that is adjacent to them, if another block sits on the opposite side, and on same travel axis, that block gets bumped into the next cell
+- When a block is moved into a cell that is adjacent to them, if another block sits on the opposite side, and on same travel axis, that block gets bumped into the next cell. If it lands next to another bumper, that one bumps too, and so on
 
 ##### Spike
 

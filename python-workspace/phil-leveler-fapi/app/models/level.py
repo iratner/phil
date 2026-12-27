@@ -46,18 +46,18 @@ class BlockType(str, Enum):
 
     MOVE_ONE = "move_one"
     """Stone block — slides exactly one space in the chosen direction.
-    The player can push it; it stops after one cell (or immediately if
-    the destination is blocked or out-of-bounds).
+    The player can push it one cell (farther if it ends on ice); the move is
+    illegal if the destination is blocked or out-of-bounds.
     If the destination floor is a HOLE or QUICKSAND the block falls through.
     """
 
     ICE = "ice"
-    """Ice block — slides exactly one space like MOVE_ONE.
+    """Ice block — slides two spaces when pushed by the player.
+    It stops after one if the second cell is blocked, and the move is illegal
+    if the first is.  It falls into a HOLE or unfilled QUICKSAND on either
+    cell.  A bumper moves it only one space.
     Special rule: when an ICE block falls into a HOLE on the bottom layer it
-    fills the hole but leaves the floor slippery.  Any subsequent top-layer
-    block that would land on that ice-filled cell instead keeps sliding in
-    the same direction until it hits a wall, a blocking top-layer block, a
-    non-ice floor, or another hole.
+    fills the hole but leaves the floor slippery, behaving like ICE_FLOOR.
     """
 
     BOUNCE = "bounce"
@@ -118,8 +118,9 @@ class BlockType(str, Enum):
     (as opposed to ICE_FLOOR cells created at runtime when an ICE block
     falls into a HOLE — those are tracked in solver state, not here).
     Phil can walk over ICE_FLOOR normally.
-    Top-layer blocks that would land on an ICE_FLOOR cell keep sliding in
-    the same direction until they leave the ice surface or hit an obstacle.
+    A top-layer block that would end its move on an ICE_FLOOR cell goes one
+    cell farther, repeating while it is still on ice.  Ice crossed partway
+    through a move adds nothing.
     """
 
     SPIKE_FLOOR = "spike_floor"
