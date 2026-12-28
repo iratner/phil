@@ -8,7 +8,7 @@ API expect.
 Abbreviations used in inline board layouts:
     E = EMPTY       M = MOVE_ONE    P = PHIL
     S = STATIC      I = ICE         G = GOAL
-    H = HOLE        B = BOUNCE      K = SPIKE
+    H = HOLE        B = BUMPER      K = SPIKE
     Q = QUICKSAND   F = ICE_FLOOR
 """
 
@@ -38,7 +38,7 @@ P = BlockType.PHIL
 G = BlockType.GOAL
 M = BlockType.MOVE_ONE
 I = BlockType.ICE
-B = BlockType.BOUNCE
+B = BlockType.BUMPER
 K = BlockType.SPIKE
 H = BlockType.HOLE
 Q = BlockType.QUICKSAND
@@ -621,15 +621,15 @@ class TestSpikeFloor:
 
 
 # ===========================================================================
-# 6. BOUNCE (Bumper)
+# 6. BUMPER
 # ===========================================================================
 
 
-class TestBounceBlock:
-    """BOUNCE bumps a block on the opposite side when a block lands adjacent to it."""
+class TestBumperBlock:
+    """BUMPER bumps a block on the opposite side when a block lands adjacent to it."""
 
     def test_bumper_triggers_on_landing(self):
-        """A block landing next to a BOUNCE bumps the block on the other side."""
+        """A block landing next to a BUMPER bumps the block on the other side."""
         # Layout (single row):  M . B M2 .
         # Push M right: lands at [0][1] (adjacent to B at [0][2]).
         # Block M2 at [0][3] is on the opposite side → bumped right to [0][4].
@@ -641,12 +641,12 @@ class TestBounceBlock:
         assert result is not None
         assert result.top[0][0].type == BlockType.EMPTY   # original M moved
         assert result.top[0][1].type == BlockType.MOVE_ONE  # M landed here
-        assert result.top[0][2].type == BlockType.BOUNCE    # bumper untouched
+        assert result.top[0][2].type == BlockType.BUMPER    # bumper untouched
         assert result.top[0][3].type == BlockType.EMPTY     # M2 bumped away
         assert result.top[0][4].type == BlockType.MOVE_ONE  # M2 landed here
 
     def test_bumper_no_trigger_without_opposite_block(self):
-        """No bumper interaction if the opposite side of the BOUNCE is empty."""
+        """No bumper interaction if the opposite side of the BUMPER is empty."""
         floor_lists = [[E, E, E, E, E]]
         bottom = _bottom(floor_lists)
         top_lists = [[M, E, B, E, E]]  # nothing on the other side of B
@@ -657,7 +657,7 @@ class TestBounceBlock:
         assert result.top[0][3].type == BlockType.EMPTY     # nothing bumped
 
     def test_bumped_block_can_fill_hole(self):
-        """A block bumped by a BOUNCE can itself fall into a hole."""
+        """A block bumped by a BUMPER can itself fall into a hole."""
         # Layout: M . B M2 .   floor: E E E E H
         # M pushed right → lands [0][1] → bumps M2 at [0][3] right →
         # M2 moves to [0][4] which has floor HOLE → falls in.
@@ -689,22 +689,22 @@ class TestBounceBlock:
         assert result is not None
         assert result.top[0][0].type == BlockType.EMPTY      # original M moved
         assert result.top[0][1].type == BlockType.MOVE_ONE   # M landed here
-        assert result.top[0][2].type == BlockType.BOUNCE     # first bumper untouched
+        assert result.top[0][2].type == BlockType.BUMPER     # first bumper untouched
         assert result.top[0][3].type == BlockType.EMPTY      # M2 bumped away
         assert result.top[0][4].type == BlockType.MOVE_ONE   # M2 landed here
-        assert result.top[0][5].type == BlockType.BOUNCE     # second bumper untouched
+        assert result.top[0][5].type == BlockType.BUMPER     # second bumper untouched
         assert result.top[0][6].type == BlockType.EMPTY      # M3 bumped away (chain)
         assert result.top[0][7].type == BlockType.MOVE_ONE   # M3 landed here
 
     def test_bumper_cannot_be_moved_by_player(self):
-        """The player cannot directly push a BOUNCE block."""
+        """The player cannot directly push a BUMPER block."""
         floor_lists = [[E, E, E]]
         bottom = _bottom(floor_lists)
         top_lists = [[E, B, E]]
         state = _state(top_lists)
         for direction in ("up", "down", "left", "right"):
             result = _apply_move(state, (0, 1), direction, bottom)
-            assert result is None, f"BOUNCE should not be pushable ({direction})"
+            assert result is None, f"BUMPER should not be pushable ({direction})"
 
 
 # ===========================================================================

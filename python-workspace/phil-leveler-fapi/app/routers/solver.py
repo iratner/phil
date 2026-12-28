@@ -26,7 +26,7 @@ class LevelSolveRequest(BaseModel):
     can_destroy_spike / is_destroyed_by_spike behaviour).  floor uses
     bottom-layer types (EMPTY, STATIC, HOLE, QUICKSAND, ICE_FLOOR, SPIKE_FLOOR)
     and top uses top-layer types (EMPTY, STATIC, PHIL, GOAL, MOVE_ONE, ICE,
-    BOUNCE, SPIKE).  The top grid must contain exactly one PHIL and one GOAL.
+    BUMPER, SPIKE).  The top grid must contain exactly one PHIL and one GOAL.
 
     Attributes:
         floor: 2-D array representing the bottom (floor) layer.

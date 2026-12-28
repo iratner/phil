@@ -60,11 +60,11 @@ class BlockType(str, Enum):
     fills the hole but leaves the floor slippery, behaving like ICE_FLOOR.
     """
 
-    BOUNCE = "bounce"
+    BUMPER = "bumper"
     """Bumper block — cannot be moved directly by the player.
     Interaction: when a movable block is pushed into a cell *adjacent* to a
-    BOUNCE block, if another movable block sits on the *opposite* side of the
-    BOUNCE block along the same axis, that opposite block is bumped one cell
+    BUMPER block, if another movable block sits on the *opposite* side of the
+    BUMPER block along the same axis, that opposite block is bumped one cell
     further in the incoming direction.  The bump itself counts as part of the
     same player move (not an extra move).
     """
@@ -96,7 +96,7 @@ class BlockType(str, Enum):
     """Pit in the floor.
     Phil cannot stand on or cross a HOLE.
     Any top-layer block that slides over a HOLE cell falls through:
-      - MOVE_ONE / BOUNCE: block is removed from the top layer; the hole
+      - MOVE_ONE / BUMPER: block is removed from the top layer; the hole
         becomes a solid filled cell (walkable by Phil, treated as EMPTY).
       - ICE: block removed from top layer; hole becomes ICE_FLOOR (slippery).
       - SPIKE / STATIC: cannot fall (they are never slideable).

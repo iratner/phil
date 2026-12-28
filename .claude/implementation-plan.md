@@ -23,7 +23,7 @@ class BlockType(str, Enum):
     GOAL = "goal"            # Win target (exactly one per level)
     MOVE_ONE = "move_one"    # Stone: slides exactly 1 space
     ICE = "ice"              # Ice block: moves 2 spaces; slippery floor once it replaces a hole
-    BOUNCE = "bounce"        # Bumper: can't be directly moved; bumps opposite-side blocks
+    BUMPER = "bumper"        # Bumper: can't be directly moved; bumps opposite-side blocks
     SPIKE = "spike"          # Cube of up to 5 spiked faces; a can_destroy_spike block clears the struck face
 
     # Bottom layer only
@@ -100,7 +100,7 @@ Implements all movement rules in order:
 4. If `"LAND"`: place block at destination, then resolve any bumper interaction
 5. **Spike collision** (`"SPIKE"`): if `can_destroy_spike`, clear the struck face (a fully de-spiked spike becomes `MOVE_ONE`); the block is consumed if `is_destroyed_by_spike`, else it stops in the cell before the spike
 6. **Floor-spike collision** (`"FLOOR_SPIKE"`): same logic against a ground-level spike's top face, recording the cell in `floor_spikes_destroyed`
-7. **Bumper interaction**: if the newly landed block is adjacent to a `"bounce"` cell, check the cell directly opposite the bumper on the same axis — if a movable block sits there, bump it one cell further (same direction). The bump is applied via a recursive `apply_move` call
+7. **Bumper interaction**: if the newly landed block is adjacent to a `"bumper"` cell, check the cell directly opposite the bumper on the same axis — if a movable block sits there, bump it one cell further (same direction). The bump is applied via a recursive `apply_move` call
 8. Reject if resulting state is identical to input state (no-op)
 
 **`get_valid_moves(state, bottom)`** — yields `(block_pos, direction)` for every movable block (`MOVE_ONE`, `ICE`) in all 4 directions where `apply_move` returns a new (non-identical) state.
@@ -143,7 +143,7 @@ A reference document for Claude capturing all game mechanics as defined in `phil
 
 - **Board structure** — two layers, dimensions, what each layer may contain
 - **Phil** — starting position, movement rules, win condition
-- **Block types** — one subsection per block (MOVE_ONE, ICE, STATIC, BOUNCE, SPIKE, SPIKE_FLOOR, QUICKSAND) with exact movement/interaction rules, plus per-block properties (can_destroy_spike / is_destroyed_by_spike)
+- **Block types** — one subsection per block (MOVE_ONE, ICE, STATIC, BUMPER, SPIKE, SPIKE_FLOOR, QUICKSAND) with exact movement/interaction rules, plus per-block properties (can_destroy_spike / is_destroyed_by_spike)
 - **Floor types** — EMPTY, HOLE, ICE_FLOOR, STATIC, QUICKSAND and their effect on Phil and top-layer blocks
 - **Solver-specific notes** — what constitutes a "move" for BFS purposes, state representation, what the solver does/doesn't compute (no scoring)
 

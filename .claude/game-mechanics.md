@@ -23,7 +23,7 @@ Claude when working on any code that touches game logic.
 | Layer  | Valid BlockType values |
 |--------|------------------------|
 | Bottom | `EMPTY`, `STATIC`, `HOLE`, `QUICKSAND`, `ICE_FLOOR`, `SPIKE_FLOOR` |
-| Top    | `EMPTY`, `STATIC`, `PHIL`, `GOAL`, `MOVE_ONE`, `ICE`, `BOUNCE`, `SPIKE` |
+| Top    | `EMPTY`, `STATIC`, `PHIL`, `GOAL`, `MOVE_ONE`, `ICE`, `BUMPER`, `SPIKE` |
 
 A cell may be expressed either as a bare `BlockType` string or as a `BlockSpec`
 object (`{ type, can_destroy_spike?, is_destroyed_by_spike?, spiked_faces?, capacity? }`)
@@ -117,11 +117,11 @@ Win target.  Treated as walkable for flood-fill purposes (Phil can "enter" it).
   (The solver tracks these cells in `ice_holes_filled`, distinct from
   `holes_filled`.)
 
-### BOUNCE (Bumper)
+### BUMPER
 * **Cannot** be moved directly by the player.
 * Interaction trigger: a movable block is pushed into the cell *adjacent* to a
-  BOUNCE block (the block lands next to the bumper).
-* If another movable block exists on the **opposite side** of the BOUNCE block
+  BUMPER block (the block lands next to the bumper).
+* If another movable block exists on the **opposite side** of the BUMPER block
   along the same axis, that block is bumped one cell further in the direction
   of the incoming block.  This is one cell for `ICE` too; its two-cell move
   applies only to player pushes.

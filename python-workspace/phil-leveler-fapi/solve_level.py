@@ -28,7 +28,7 @@ Prints a JSON object to stdout:
 Cell values must match the BlockType enum strings defined in
 app/models/level.py.  Valid floor values: "empty", "static", "hole",
 "quicksand", "ice_floor".  Valid top values: "empty", "static", "phil",
-"goal", "move_one", "ice", "bounce", "spike".
+"goal", "move_one", "ice", "bumper", "spike".
 
 Example level.json
 ------------------
