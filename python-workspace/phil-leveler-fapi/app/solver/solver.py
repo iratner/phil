@@ -706,8 +706,8 @@ def _resolve_bumper(
 ) -> Optional[GameState]:
     """Check for a bumper interaction after a block lands at *landed_pos*.
 
-    Rule: when a movable block lands in a cell adjacent to a BOUNCE block, and
-    another movable block sits on the *opposite* side of that BOUNCE block along
+    Rule: when a movable block lands in a cell adjacent to a BUMPER block, and
+    another movable block sits on the *opposite* side of that BUMPER block along
     the same axis, the opposite block is bumped one cell further in the same
     direction.  The bump is part of the same player move.  Bumpers chain through
     a row of consecutive bumpers.
@@ -717,13 +717,13 @@ def _resolve_bumper(
     dr, dc = _DELTA[direction]
     land_row, land_col = landed_pos
 
-    bounce_row, bounce_col = land_row + dr, land_col + dc
-    if not _in_bounds(state.top, bounce_row, bounce_col):
+    bumper_row, bumper_col = land_row + dr, land_col + dc
+    if not _in_bounds(state.top, bumper_row, bumper_col):
         return None
-    if state.top[bounce_row][bounce_col].type != BlockType.BOUNCE:
+    if state.top[bumper_row][bumper_col].type != BlockType.BUMPER:
         return None
 
-    target_row, target_col = bounce_row + dr, bounce_col + dc
+    target_row, target_col = bumper_row + dr, bumper_col + dc
     if not _in_bounds(state.top, target_row, target_col):
         return None
     if state.top[target_row][target_col].type not in MOVABLE_TYPES:
@@ -847,7 +847,7 @@ def solve(
             BlockSpec.  Floor cells carry their own static config — e.g. a
             QUICKSAND cell's ``capacity`` (default 2).
         top_grid: 2-D list of top-layer cells (BlockType or BlockSpec).  Valid
-            types: EMPTY, STATIC, PHIL, GOAL, MOVE_ONE, ICE, BOUNCE, SPIKE.
+            types: EMPTY, STATIC, PHIL, GOAL, MOVE_ONE, ICE, BUMPER, SPIKE.
             Must contain exactly one PHIL and one GOAL cell.
         max_depth: Maximum number of player moves to explore (default 20).
 

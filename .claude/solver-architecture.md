@@ -154,7 +154,7 @@ hashable. Any new config field added to `Cell` must be an **immutable** type
 2. Resolve by tag:
    - `FALL` → hole fill (`holes_filled`/`ice_holes_filled`) or quicksand
      increment.
-   - `LAND` → place the block, then `_resolve_bumper` (BOUNCE chains recurse
+   - `LAND` → place the block, then `_resolve_bumper` (BUMPER chains recurse
      through `_apply_move`).
    - `SPIKE` → `_resolve_spike_collision` (destroy struck face if able; consume
      block per `is_destroyed_by_spike`; a fully de-spiked spike becomes
