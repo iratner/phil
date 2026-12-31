@@ -6,7 +6,7 @@
 2. The bottom level of blocks is composed of holes and blocks
 3. The top level of blocks is composed of various blocks that can be moved, and some that cannot be moved
 4. All blocks have properties that produce interactions with other blocks on the same level, other blocks on the level below, or other blocks on the level above them
-5. The board is at most 16 columns by 24 rows (this may change later)
+5. The board is at most 8 columns by 24 rows (this may change later)
 6. Both levels should most likely use a 2d array
 7. The first level should only be made of empty spaces, [Immovable Blocks](#immovable-iron) and [Ice Blocks](#ice)
 
@@ -66,6 +66,13 @@ The number of consectutive multpliers is tracked by a 3 faced cube. Each face is
 
 - blocks that move two spaces, or one if the second space is blocked
 - When they fall into a hole on the first level they replace the hole. Any block whose move would end on top of them goes one space farther in the same direction, unless there is no space to go to
+
+##### Spread
+
+- These blocks can't be moved
+- When a block stops next to them, on any side, every other movable block touching them is shot straight away from them, as far as a push would send it. The block that set them off stays put
+- A shot block can set off a bumper or another spread block where it stops
+- Each spread block fires at most once per swipe
 
 ##### Bumper
 

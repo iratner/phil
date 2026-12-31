@@ -13,7 +13,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.models.level import Cell
-from app.solver.solver import solve
+from app.solver.solver import UnsupportedBlockError, solve
+from app.validator.validator import check_form
 
 router = APIRouter(prefix="/solver", tags=["solver"])
 
@@ -87,18 +88,24 @@ def solve_level(request: LevelSolveRequest) -> SolveResult:
     all reachable game states up to *max_depth* player moves deep.  Returns
     the shortest move sequence that creates a walkable path from PHIL to GOAL.
 
-    Returns HTTP 422 (Unprocessable Entity) if the grids are missing required
-    cells (PHIL or GOAL) — validation happens inside the solver and is surfaced
-    as an HTTP error here.
+    Returns HTTP 422 (Unprocessable Entity) if the level isn't well formed, with
+    the validator's list of problems as the detail, or if it has a block the solver
+    doesn't support.
     """
-    if not request.floor or not request.top:
-        raise HTTPException(status_code=422, detail="floor and top grids must be non-empty.")
+    problems = check_form(request.model_dump(include={"floor", "top"}))
+    if problems:
+        raise HTTPException(
+            status_code=422, detail=[problem.model_dump() for problem in problems]
+        )
 
-    result = solve(
-        floor_grid=request.floor,
-        top_grid=request.top,
-        max_depth=request.max_depth,
-    )
+    try:
+        result = solve(
+            floor_grid=request.floor,
+            top_grid=request.top,
+            max_depth=request.max_depth,
+        )
+    except UnsupportedBlockError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
     if result["solvable"]:
         moves = [MoveResult(**m) for m in result["moves"]]

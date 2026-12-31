@@ -1,3 +1,13 @@
+### Checking a level
+```bash
+python validate_level.py level.json            # add --draft to allow a missing Phil or goal
+curl -X POST localhost:8080/levels/validate -H 'Content-Type: application/json' -d @level.json
+```
+
+Both return JSON listing everything wrong with the level. Each problem has a `code`, a
+`message` and, where it applies, the `layer`, `row` and `col`, counting from 0. The
+codes are in `ProblemCode` in `app/validator/validator.py`.
+
 ### Docker Deployment
 ```bash
 docker build --platform linux/amd64 -t gcr.io/twa-developer-ilya-test/bosun-service:v0.0.9 .
