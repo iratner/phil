@@ -11,7 +11,6 @@ Separate files for each layer:
 
 Optional flags:
     --max-depth N           BFS depth limit (default: 20)
-    --spike-revival N       Moves after which retracted spikes revive (default: never)
 
 Output
 ------
@@ -29,6 +28,9 @@ Cell values must match the BlockType enum strings defined in
 app/models/level.py.  Valid floor values: "empty", "static", "hole",
 "quicksand", "ice_floor".  Valid top values: "empty", "static", "phil",
 "goal", "move_one", "ice", "bumper", "spike".
+
+The level is checked first.  If it isn't well formed, the problems are printed to
+stderr as JSON; run validate_level.py for the full report.
 
 Example level.json
 ------------------
@@ -54,35 +56,17 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(__file__))
 
-from app.models.level import BlockType
-from app.solver.solver import solve
+from app.models.level import BlockSpec
+from app.solver.solver import UnsupportedBlockError, solve
+from app.validator.validator import check_form
 
 
-def _parse_grid(raw: list[list[str]]) -> list[list[BlockType]]:
-    """Convert a 2-D list of strings into a 2-D list of BlockType values.
-
-    Raises ValueError with a descriptive message if any cell string is not a
-    recognised BlockType value.
-
-    Args:
-        raw: 2-D list of strings as parsed from JSON.
-
-    Returns:
-        2-D list of BlockType enum members.
-    """
-    result: list[list[BlockType]] = []
-    valid = {bt.value for bt in BlockType}
-    for r, row in enumerate(raw):
-        parsed_row: list[BlockType] = []
-        for c, cell in enumerate(row):
-            if cell not in valid:
-                raise ValueError(
-                    f"Unknown cell value {cell!r} at [{r}][{c}]. "
-                    f"Valid values: {sorted(valid)}"
-                )
-            parsed_row.append(BlockType(cell))
-        result.append(parsed_row)
-    return result
+def _parse_grid(raw: list[list]) -> list[list]:
+    """Turn a valid grid's object cells into BlockSpecs.  Names stay as they are."""
+    return [
+        [BlockSpec(**cell) if isinstance(cell, dict) else cell for cell in row]
+        for row in raw
+    ]
 
 
 def main() -> None:
@@ -114,13 +98,6 @@ def main() -> None:
         metavar="N",
         help="BFS depth limit in player moves (default: 20).",
     )
-    parser.add_argument(
-        "--spike-revival",
-        type=int,
-        default=None,
-        metavar="N",
-        help="Moves after which retracted spikes revive (default: never).",
-    )
 
     args = parser.parse_args()
 
@@ -128,35 +105,36 @@ def main() -> None:
 
     if args.level:
         with open(args.level) as f:
-            data = json.load(f)
-        raw_floor = data["floor"]
-        raw_top = data["top"]
+            level = json.load(f)
     elif args.floor and args.top:
         with open(args.floor) as f:
-            raw_floor = json.load(f)
+            floor = json.load(f)
         with open(args.top) as f:
-            raw_top = json.load(f)
+            top = json.load(f)
+        level = {"floor": floor, "top": top}
     else:
         parser.error("Provide --level OR both --floor and --top.")
         return  # unreachable; satisfies type checkers
 
-    # --- Parse and validate ---
+    # --- Validate ---
 
-    try:
-        floor_grid = _parse_grid(raw_floor)
-        top_grid = _parse_grid(raw_top)
-    except (ValueError, KeyError, TypeError) as exc:
-        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+    problems = check_form(level)
+    if problems:
+        errors = [problem.model_dump(exclude_none=True) for problem in problems]
+        print(json.dumps({"errors": errors}, indent=2), file=sys.stderr)
         sys.exit(1)
 
     # --- Solve ---
 
-    result = solve(
-        floor_grid=floor_grid,
-        top_grid=top_grid,
-        max_depth=args.max_depth,
-        spike_revival_moves=args.spike_revival,
-    )
+    try:
+        result = solve(
+            floor_grid=_parse_grid(level["floor"]),
+            top_grid=_parse_grid(level["top"]),
+            max_depth=args.max_depth,
+        )
+    except UnsupportedBlockError as error:
+        print(json.dumps({"error": str(error)}), file=sys.stderr)
+        sys.exit(1)
 
     print(json.dumps(result, indent=2))
 

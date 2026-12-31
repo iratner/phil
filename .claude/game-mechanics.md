@@ -13,7 +13,7 @@ Claude when working on any code that touches game logic.
     top-layer blocks behave when they slide over a cell.
   * **Top layer (blocks)** — the layer the player manipulates and the layer Phil
     occupies.
-* Maximum dimensions: **16 columns × 24 rows** (may increase later).
+* Maximum dimensions: **8 columns × 24 rows** (may increase later).
 * Both layers are represented as 2D arrays indexed `[row][col]`.
 * The canonical cell-type enum is `BlockType` in
   `python-workspace/phil-leveler-fapi/app/models/level.py`.
@@ -23,7 +23,7 @@ Claude when working on any code that touches game logic.
 | Layer  | Valid BlockType values |
 |--------|------------------------|
 | Bottom | `EMPTY`, `STATIC`, `HOLE`, `QUICKSAND`, `ICE_FLOOR`, `SPIKE_FLOOR` |
-| Top    | `EMPTY`, `STATIC`, `PHIL`, `GOAL`, `MOVE_ONE`, `ICE`, `BUMPER`, `SPIKE` |
+| Top    | `EMPTY`, `STATIC`, `PHIL`, `GOAL`, `MOVE_ONE`, `ICE`, `BUMPER`, `SPREAD`, `SPIKE` |
 
 A cell may be expressed either as a bare `BlockType` string or as a `BlockSpec`
 object (`{ type, can_destroy_spike?, is_destroyed_by_spike?, spiked_faces?, capacity? }`)
@@ -130,6 +130,19 @@ Win target.  Treated as walkable for flood-fill purposes (Phil can "enter" it).
   hole fill, etc.).
 * **Bumps chain**: if the bumped block lands next to another bumper, that bumper
   bumps the block on its far side too, and so on, all within the same move.
+
+### SPREAD
+* **Cannot** be moved directly by the player.
+* Interaction trigger: a movable block *stops* next to it, on any side.  Sliding
+  past, or falling into a hole beside it, does nothing.
+* Every **other** movable block touching it is shot straight away from it, with the
+  steps of a normal push (1 for `MOVE_ONE`, 2 for `ICE`).  The block that set it off
+  stays put.  The shot blocks all move before any of them sets off more.
+* A shot block can set off a `BUMPER` or another `SPREAD` where it stops.  If a block
+  stops beside both, the bumper goes first.
+* **Each one fires at most once per player move.**  Without this, some layouts would
+  go on forever, so anything that plays out moves must apply it.
+* Not in the solver yet: `solve()` raises `UnsupportedBlockError`.
 
 ### SPIKE
 A spike block is a cube with up to **five independently spiked faces**: `UP`,
@@ -246,6 +259,12 @@ Examples on a clear row, starting at column 0:
 | `ICE` | ice at 1 only | column 2 |
 | `ICE` | ice at 2 | column 3 |
 | `ICE` | hole at 1 | replaces the hole at 1 |
+
+## Level Validation
+
+`app/validator/validator.py` checks that a level is well formed: grid shape and size,
+block names, layers and settings, and exactly one `PHIL` and
+one `GOAL`.  It reports every problem as `{ "code", "message", "layer", "row", "col" }`.
 
 ## Solver Notes
 

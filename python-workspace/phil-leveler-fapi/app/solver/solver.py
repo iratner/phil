@@ -828,6 +828,10 @@ def _get_valid_moves(state: GameState, bottom: BottomGrid) -> list[tuple[Pos, st
 # ---------------------------------------------------------------------------
 
 
+class UnsupportedBlockError(ValueError):
+    """The level has a block whose rules the solver doesn't know."""
+
+
 def solve(
     floor_grid: list[list[RawCell]],
     top_grid: list[list[RawCell]],
@@ -857,9 +861,14 @@ def solve(
             "min_moves" (int | None): Fewest moves needed, or None if unsolvable.
             "moves" (list | None): Ordered moves, each a dict with keys
                 "block_row", "block_col", "direction"; None if unsolvable.
+
+    Raises:
+        UnsupportedBlockError: If the level has a SPREAD block.
     """
     bottom = _bottom_grid_from_lists(floor_grid)
     top = _top_grid_from_lists(top_grid)
+    if any(cell.type == BlockType.SPREAD for row in top for cell in row):
+        raise UnsupportedBlockError("The solver doesn't support 'spread' blocks yet.")
 
     initial_state = GameState(
         top=top,
