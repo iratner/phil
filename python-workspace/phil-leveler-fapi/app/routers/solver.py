@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.models.level import Cell
-from app.solver.solver import UnsupportedBlockError, solve
+from app.solver.solver import solve
 from app.validator.validator import check_form
 
 router = APIRouter(prefix="/solver", tags=["solver"])
@@ -27,7 +27,7 @@ class LevelSolveRequest(BaseModel):
     can_destroy_spike / is_destroyed_by_spike behaviour).  floor uses
     bottom-layer types (EMPTY, STATIC, HOLE, QUICKSAND, ICE_FLOOR, SPIKE_FLOOR)
     and top uses top-layer types (EMPTY, STATIC, PHIL, GOAL, MOVE_ONE, ICE,
-    BUMPER, SPIKE).  The top grid must contain exactly one PHIL and one GOAL.
+    BUMPER, SPREAD, SPIKE).  The top grid must contain exactly one PHIL and one GOAL.
 
     Attributes:
         floor: 2-D array representing the bottom (floor) layer.
@@ -89,8 +89,7 @@ def solve_level(request: LevelSolveRequest) -> SolveResult:
     the shortest move sequence that creates a walkable path from PHIL to GOAL.
 
     Returns HTTP 422 (Unprocessable Entity) if the level isn't well formed, with
-    the validator's list of problems as the detail, or if it has a block the solver
-    doesn't support.
+    the validator's list of problems as the detail.
     """
     problems = check_form(request.model_dump(include={"floor", "top"}))
     if problems:
@@ -98,14 +97,11 @@ def solve_level(request: LevelSolveRequest) -> SolveResult:
             status_code=422, detail=[problem.model_dump() for problem in problems]
         )
 
-    try:
-        result = solve(
-            floor_grid=request.floor,
-            top_grid=request.top,
-            max_depth=request.max_depth,
-        )
-    except UnsupportedBlockError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+    result = solve(
+        floor_grid=request.floor,
+        top_grid=request.top,
+        max_depth=request.max_depth,
+    )
 
     if result["solvable"]:
         moves = [MoveResult(**m) for m in result["moves"]]

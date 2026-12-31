@@ -9,7 +9,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.solver.solver import UnsupportedBlockError, solve
 from app.validator.validator import validate_level, validate_text
 
 PROJECT = Path(__file__).parent.parent
@@ -156,13 +155,6 @@ class TestPhilAndGoal:
         ]
 
 
-class TestSolverRefusesSpread:
-    def test_solve(self):
-        level = _level(["PXG"])
-        with pytest.raises(UnsupportedBlockError):
-            solve(level["floor"], level["top"])
-
-
 class TestApi:
     client = TestClient(app)
 
@@ -180,11 +172,6 @@ class TestApi:
         response = self.client.post("/solver/solve", json=_level(["PPG"]))
         assert response.status_code == 422
         assert response.json()["detail"][0]["code"] == "multiple_phils"
-
-    def test_solve_rejects_spread(self):
-        response = self.client.post("/solver/solve", json=_level(["PXG"]))
-        assert response.status_code == 422
-        assert "spread" in response.json()["detail"]
 
     def test_solve_still_works(self):
         response = self.client.post("/solver/solve", json=_level(["P.G"]))

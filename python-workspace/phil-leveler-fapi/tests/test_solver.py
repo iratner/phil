@@ -9,7 +9,7 @@ Abbreviations used in inline board layouts:
     E = EMPTY       M = MOVE_ONE    P = PHIL
     S = STATIC      I = ICE         G = GOAL
     H = HOLE        B = BUMPER      K = SPIKE
-    Q = QUICKSAND   F = ICE_FLOOR
+    Q = QUICKSAND   F = ICE_FLOOR   X = SPREAD
 """
 
 import pytest
@@ -43,6 +43,7 @@ K = BlockType.SPIKE
 H = BlockType.HOLE
 Q = BlockType.QUICKSAND
 F = BlockType.ICE_FLOOR
+X = BlockType.SPREAD
 KF = BlockType.SPIKE_FLOOR  # ground-level spike (bottom layer)
 
 
@@ -618,6 +619,107 @@ class TestSpikeFloor:
 
         # End to end: clearing the floor spike connects PHIL to GOAL.
         _assert_solve([[E, E, KF, E]], [[P, M, E, G]], expected_moves=1)
+
+
+# ===========================================================================
+# SPREAD — shooting blocks away
+# ===========================================================================
+
+
+# Letters for writing a row of cells as a string.
+CELLS = {".": E, "M": M, "I": I, "B": B, "X": X, "H": H, "F": F, "S": S, "P": P, "G": G}
+
+
+class TestSpreadBlock:
+    """SPREAD shoots the other blocks touching it away when a block stops beside it.
+
+    Boards are rows of letters, using the abbreviations at the top of this file with
+    "." for EMPTY.
+    """
+
+    def _grid(self, rows):
+        return [[CELLS[letter] for letter in row] for row in rows]
+
+    def _push(self, top, pos=(0, 0), direction="right", floor=None):
+        """Push a block and return the new top rows, or None if it can't move."""
+        floor = floor or ["." * len(top[0])] * len(top)
+        state = _state(self._grid(top))
+        self.result = _apply_move(state, pos, direction, _bottom(self._grid(floor)))
+        if self.result is None:
+            return None
+        letters = {cell: letter for letter, cell in CELLS.items()}
+        return ["".join(letters[c.type] for c in row) for row in self.result.top]
+
+    def test_shoots_every_other_block(self):
+        top = ["......", "..M...", "M.XI..", "..I...", "......", "......"]
+        assert self._push(top, (2, 0)) == [
+            "..M...", "......", ".MX..I", "......", "......", "..I...",
+        ]
+
+    def test_set_off_from_the_side(self):
+        assert self._push(["M...", ".XM."]) == [".M..", ".X.M"]
+
+    def test_passing_beside_it_does_nothing(self):
+        assert self._push(["I...", ".X..", ".M..", "...."]) == ["..I.", ".X..", ".M..", "...."]
+
+    def test_block_that_falls_beside_it_does_nothing(self):
+        assert self._push(["M.XM."], floor=[".H..."]) == ["..XM."]
+
+    def test_shot_block_slides_on_ice(self):
+        assert self._push(["M.XM.."], floor=["....F."]) == [".MX..M"]
+
+    def test_shot_block_fills_a_hole(self):
+        assert self._push(["M.XM."], floor=["....H"]) == [".MX.."]
+        assert self.result.holes_filled == {(0, 4)}
+
+    def test_shot_block_with_no_room_stays(self):
+        assert self._push(["M.XM"]) == [".MXM"]
+
+    def test_already_touching_cannot_push_in(self):
+        assert self._push(["MXM."]) is None
+
+    def test_cannot_be_pushed(self):
+        assert self._push(["X.."]) is None
+
+    def test_shot_block_sets_off_a_bumper(self):
+        assert self._push(["M.XM.BM."]) == [".MX.MB.M"]
+
+    def test_bumped_block_sets_off_a_spread(self):
+        assert self._push(["M.BM.XM."]) == [".MB.MX.M"]
+
+    def test_chains(self):
+        assert self._push(["M.XM.XM."]) == [".MX.MX.M"]
+
+    def test_each_fires_once(self):
+        """The chain comes back to the first one, which must not fire again."""
+        top = ["M..", "..X", "XM.", ".MX"]
+        floor = [".FF", "FFF", "...", "..."]
+        assert self._push(top, direction="down", floor=floor) == ["...", "M.X", "X.M", "M.X"]
+
+    def test_ring_that_would_never_end(self):
+        top = [".XM.X", ".....", ".M..M", ".X.MX", ".....", "M...M", ".XM.X"]
+        assert self._push(top, (5, 0)) is not None
+
+    def test_order_matches_the_game(self):
+        """These end differently if the sides are checked in another order."""
+        top = [".X.MX", "M.XI."]
+        assert self._push(top, (1, 0)) == [".XM.X", ".MX.I"]
+        top = [".X.MX", ".MX..", "....."]
+        assert self._push(top, (0, 3), "left") == [".XM.X", "M.X..", "....."]
+
+    def test_shot_block_destroys_a_spike_face(self):
+        top = [[M, E, X, I, E, _spike(Face.WEST, Face.UP)]]
+        result = _apply_move(_state(top), (0, 0), "right", _bottom([[E] * 6]))
+        assert [cell.type for cell in result.top[0]] == [E, M, X, E, E, K]
+        assert result.top[0][5].spiked_faces == {Face.UP}
+
+    def test_solve(self):
+        """One push fills both holes in Phil's way.  Without the spread it takes two."""
+        floor = self._grid(["SSSS.", "....H", "SS.S.", "S.H.."])
+        top = ["....P", "M.XM.", "..M..", ".G..."]
+        _assert_solve(floor, self._grid(top), expected_moves=1)
+        top[1] = "M.SM."
+        _assert_solve(floor, self._grid(top), expected_moves=2)
 
 
 # ===========================================================================

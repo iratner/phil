@@ -27,7 +27,8 @@ Prints a JSON object to stdout:
 Cell values must match the BlockType enum strings defined in
 app/models/level.py.  Valid floor values: "empty", "static", "hole",
 "quicksand", "ice_floor".  Valid top values: "empty", "static", "phil",
-"goal", "move_one", "ice", "bumper", "spike".
+"goal", "move_one", "ice", "bumper", "spread",
+"spike".
 
 The level is checked first.  If it isn't well formed, the problems are printed to
 stderr as JSON; run validate_level.py for the full report.
@@ -57,7 +58,7 @@ import os
 sys.path.insert(0, os.path.dirname(__file__))
 
 from app.models.level import BlockSpec
-from app.solver.solver import UnsupportedBlockError, solve
+from app.solver.solver import solve
 from app.validator.validator import check_form
 
 
@@ -126,15 +127,11 @@ def main() -> None:
 
     # --- Solve ---
 
-    try:
-        result = solve(
-            floor_grid=_parse_grid(level["floor"]),
-            top_grid=_parse_grid(level["top"]),
-            max_depth=args.max_depth,
-        )
-    except UnsupportedBlockError as error:
-        print(json.dumps({"error": str(error)}), file=sys.stderr)
-        sys.exit(1)
+    result = solve(
+        floor_grid=_parse_grid(level["floor"]),
+        top_grid=_parse_grid(level["top"]),
+        max_depth=args.max_depth,
+    )
 
     print(json.dumps(result, indent=2))
 
