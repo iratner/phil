@@ -18,8 +18,9 @@ Scoring / points are **not** computed here — they are a live game mechanic onl
 
 from __future__ import annotations
 
+import itertools
 from collections import deque
-from typing import NamedTuple, Optional, Sequence, Union
+from typing import Literal, NamedTuple, Optional, Sequence, Union
 
 from app.models.level import BlockSpec, BlockType, Face
 
@@ -60,6 +61,10 @@ ALL_FACES: frozenset[Face] = frozenset(
 )
 
 MOVABLE_TYPES = (BlockType.MOVE_ONE, BlockType.ICE)
+
+# The order a spread block looks at and shoots the cells around it.  This can change
+# where a chain ends up, so it must match the Godot game.
+SPREAD_SIDES = ("up", "right", "down", "left")
 
 # ---------------------------------------------------------------------------
 # Type aliases for readability
@@ -500,46 +505,38 @@ def _compute_destination(
 # ---------------------------------------------------------------------------
 
 
-def _apply_move(
+def _move_block(
     state: GameState,
     block_pos: Pos,
     direction: str,
     bottom: BottomGrid,
-    steps: Optional[int] = None,
-) -> Optional[GameState]:
-    """Apply a single player push and return the resulting GameState.
+    steps: int,
+) -> Optional[tuple[GameState, Optional[Pos]]]:
+    """Move one block, without setting off any bumper or spread block.
 
     Implements (in order):
     1. Destination computation — including steps, ice sliding and spike encounters.
     2. FALL — hole fill or quicksand increment.
-    3. LAND — place the block, then resolve any bumper interaction.
+    3. LAND — place the block.
     4. SPIKE collision — destroy the struck face (if the block can) and consume
        the block (if it is destroyed by spikes); a fully de-spiked SPIKE becomes
        a MOVE_ONE block.
     5. FLOOR_SPIKE collision — same logic against a ground-level spike's top face.
-    6. No-op rejection — return None if the board is unchanged.
 
     Args:
         state: Current game state.
-        block_pos: (row, col) of the block the player is pushing.
+        block_pos: (row, col) of the movable block.
         direction: One of "up" / "down" / "left" / "right".
         bottom: Immutable bottom-layer grid.
-        steps: Number of steps the block is given.  Defaults to the player-push
-            count (2 for ICE, 1 for MOVE_ONE); bumpers pass 1.
+        steps: Number of steps the block is given.
 
     Returns:
-        The new GameState, or None if the move is illegal or a no-op.
+        The new GameState, and the cell the block landed in if it can set off
+        others from there (a block that fell or hit a spike can't).  None if the
+        block can't move.
     """
     block_row, block_col = block_pos
     block_cell = state.top[block_row][block_col]
-
-    # Only MOVE_ONE and ICE blocks can be pushed.  (Bumper recursion pushes
-    # these same types, so this guard also applies inside bumper resolution.)
-    if block_cell.type not in MOVABLE_TYPES:
-        return None
-
-    if steps is None:
-        steps = 2 if block_cell.type == BlockType.ICE else 1
 
     dest = _compute_destination(
         block_pos,
@@ -597,22 +594,6 @@ def _apply_move(
     else:  # dest_kind == "LAND"
         top_lists[dest_row][dest_col] = block_cell
 
-        # Bumper interaction — chains through consecutive bumpers.
-        intermediate = GameState(
-            top=_top_grid_from_lists(top_lists),
-            holes_filled=holes_filled,
-            ice_holes_filled=ice_holes_filled,
-            quicksand_counts=quicksand_counts,
-            floor_spikes_destroyed=floor_spikes_destroyed,
-        )
-        bumped = _resolve_bumper(
-            intermediate, (dest_row, dest_col), direction, bottom
-        )
-        if bumped is not None:
-            if bumped._key() == state._key():
-                return None
-            return bumped
-
     new_state = GameState(
         top=_top_grid_from_lists(top_lists),
         holes_filled=holes_filled,
@@ -621,10 +602,128 @@ def _apply_move(
         floor_spikes_destroyed=floor_spikes_destroyed,
     )
 
-    if new_state._key() == state._key():
-        return None  # No-op.
+    if dest_kind == "LAND":
+        return new_state, (dest_row, dest_col)
+    if new_state == state:
+        return None  # It hit a spike and neither one changed.
+    return new_state, None
 
-    return new_state
+
+class _Effect(NamedTuple):
+    """Something still to happen in a push, after a block stops."""
+
+    kind: Literal["stop", "bump", "burst"]
+    cell: Pos  # Where the block stopped
+    block: Pos | int  # Which block it was; see _apply_move
+    side: str  # The way it was going, or for a burst the side the SPREAD is on
+
+
+def _apply_move(
+    state: GameState,
+    block_pos: Pos,
+    direction: str,
+    bottom: BottomGrid,
+) -> Optional[GameState]:
+    """Apply a single player push and return the resulting GameState.
+
+    Moves the pushed block, then plays out everything it sets off, all as part of
+    the same push.  When a block stops:
+    1. A BUMPER straight ahead of it bumps the movable block on its far side.
+    2. A SPREAD on any side of it shoots away every other movable block touching
+       that SPREAD.  They all move before any of them sets off more.
+    Each of those blocks can set off more where it stops.  That is followed to its
+    end before going on to the next one, as in the game.
+
+    This terminates: each SPREAD fires at most once per push, and each bump moves a
+    block farther along a fixed direction on a finite board.
+
+    Args:
+        state: Current game state.
+        block_pos: (row, col) of the block the player is pushing.
+        direction: One of "up" / "down" / "left" / "right".
+        bottom: Immutable bottom-layer grid.
+
+    Returns:
+        The new GameState, or None if the move is illegal or a no-op.
+    """
+    if _type_at(state.top, block_pos) not in MOVABLE_TYPES:
+        return None
+
+    current = state
+    # Which block is in each cell, named by the cell it began the push in.  Cells not
+    # listed hold the block they began with.  A cell that has been left gets a new
+    # name, for any block that comes to rest there without being tracked.
+    blocks: dict[Pos, Pos | int] = {}
+    new_names = itertools.count()
+
+    def move(pos: Pos, towards: str, steps: int) -> list[_Effect]:
+        """Move one block.  Returns what is to happen where it stops, if anything."""
+        nonlocal current
+        moved = _move_block(current, pos, towards, bottom, steps)
+        if moved is None:
+            return []
+        current, stop = moved
+        block = blocks.get(pos, pos)
+        blocks[pos] = next(new_names)
+        if stop is None:
+            return []
+        blocks[stop] = block
+        return [_Effect("stop", stop, block, towards)]
+
+    fired: set[Pos] = set()
+    todo = move(block_pos, direction, _push_steps(state.top, block_pos))  # Next one last
+    while todo:
+        effect = todo.pop()
+        if effect.kind == "stop":
+            # Skip it if an earlier part of the chain has moved the block on since
+            if blocks.get(effect.cell, effect.cell) != effect.block:
+                continue
+            # Bumpers and spread blocks never move, so these will still be there
+            for side in reversed(SPREAD_SIDES):
+                beside = _neighbour(effect.cell, side)
+                if _type_at(current.top, beside) == BlockType.SPREAD:
+                    todo.append(effect._replace(kind="burst", side=side))
+            ahead = _neighbour(effect.cell, effect.side)
+            if _type_at(current.top, ahead) == BlockType.BUMPER:
+                todo.append(effect._replace(kind="bump"))
+            continue
+
+        beside = _neighbour(effect.cell, effect.side)
+        if effect.kind == "bump":
+            target = _neighbour(beside, effect.side)
+            if _type_at(current.top, target) in MOVABLE_TYPES:
+                todo += move(target, effect.side, 1)
+        elif beside not in fired:
+            before = current
+            shots: list[_Effect] = []
+            for side in SPREAD_SIDES:
+                target = _neighbour(beside, side)
+                if (
+                    _type_at(current.top, target) in MOVABLE_TYPES
+                    # The block that set it off stays put
+                    and blocks.get(target, target) != effect.block
+                ):
+                    shots += move(target, side, _push_steps(current.top, target))
+            if current is not before:  # Otherwise nothing had room to move
+                fired.add(beside)
+            todo += reversed(shots)
+
+    return None if current == state else current
+
+
+def _push_steps(top: TopGrid, pos: Pos) -> int:
+    """Return how many steps a push gives the block at *pos*."""
+    return 2 if _type_at(top, pos) == BlockType.ICE else 1
+
+
+def _neighbour(pos: Pos, direction: str) -> Pos:
+    dr, dc = _DELTA[direction]
+    return pos[0] + dr, pos[1] + dc
+
+
+def _type_at(top: TopGrid, pos: Pos) -> BlockType | None:
+    """Return the top-layer type at *pos*, or None if it is off the board."""
+    return top[pos[0]][pos[1]].type if _in_bounds(top, *pos) else None
 
 
 def _resolve_spike_collision(
@@ -641,7 +740,7 @@ def _resolve_spike_collision(
     - If the block is *not* destroyed by spikes, it survives and stops in the
       cell immediately before the spike; otherwise it is consumed.
 
-    Bumper interactions are not triggered by a spike-stop landing.
+    Bumpers and spread blocks are not set off by a spike-stop landing.
     """
     dr, dc = _DELTA[direction]
     hit_face = _HIT_FACE[direction]
@@ -696,43 +795,6 @@ def _resolve_floor_spike_collision(
         # Otherwise the block is consumed.
 
     return floor_spikes_destroyed
-
-
-def _resolve_bumper(
-    state: GameState,
-    landed_pos: Pos,
-    direction: str,
-    bottom: BottomGrid,
-) -> Optional[GameState]:
-    """Check for a bumper interaction after a block lands at *landed_pos*.
-
-    Rule: when a movable block lands in a cell adjacent to a BUMPER block, and
-    another movable block sits on the *opposite* side of that BUMPER block along
-    the same axis, the opposite block is bumped one cell further in the same
-    direction.  The bump is part of the same player move.  Bumpers chain through
-    a row of consecutive bumpers.
-
-    Returns the new state after the bump, or None if no bump occurred.
-    """
-    dr, dc = _DELTA[direction]
-    land_row, land_col = landed_pos
-
-    bumper_row, bumper_col = land_row + dr, land_col + dc
-    if not _in_bounds(state.top, bumper_row, bumper_col):
-        return None
-    if state.top[bumper_row][bumper_col].type != BlockType.BUMPER:
-        return None
-
-    target_row, target_col = bumper_row + dr, bumper_col + dc
-    if not _in_bounds(state.top, target_row, target_col):
-        return None
-    if state.top[target_row][target_col].type not in MOVABLE_TYPES:
-        return None  # Only movable blocks can be bumped.
-
-    # Bump the target by recursing.  _apply_move re-runs bumper resolution, so a
-    # row of consecutive bumpers chains.  This terminates: every bump advances a
-    # block strictly further along the fixed push direction on a finite board.
-    return _apply_move(state, (target_row, target_col), direction, bottom, steps=1)
 
 
 # ---------------------------------------------------------------------------
@@ -828,10 +890,6 @@ def _get_valid_moves(state: GameState, bottom: BottomGrid) -> list[tuple[Pos, st
 # ---------------------------------------------------------------------------
 
 
-class UnsupportedBlockError(ValueError):
-    """The level has a block whose rules the solver doesn't know."""
-
-
 def solve(
     floor_grid: list[list[RawCell]],
     top_grid: list[list[RawCell]],
@@ -851,7 +909,7 @@ def solve(
             BlockSpec.  Floor cells carry their own static config — e.g. a
             QUICKSAND cell's ``capacity`` (default 2).
         top_grid: 2-D list of top-layer cells (BlockType or BlockSpec).  Valid
-            types: EMPTY, STATIC, PHIL, GOAL, MOVE_ONE, ICE, BUMPER, SPIKE.
+            types: EMPTY, STATIC, PHIL, GOAL, MOVE_ONE, ICE, BUMPER, SPREAD, SPIKE.
             Must contain exactly one PHIL and one GOAL cell.
         max_depth: Maximum number of player moves to explore (default 20).
 
@@ -861,14 +919,9 @@ def solve(
             "min_moves" (int | None): Fewest moves needed, or None if unsolvable.
             "moves" (list | None): Ordered moves, each a dict with keys
                 "block_row", "block_col", "direction"; None if unsolvable.
-
-    Raises:
-        UnsupportedBlockError: If the level has a SPREAD block.
     """
     bottom = _bottom_grid_from_lists(floor_grid)
     top = _top_grid_from_lists(top_grid)
-    if any(cell.type == BlockType.SPREAD for row in top for cell in row):
-        raise UnsupportedBlockError("The solver doesn't support 'spread' blocks yet.")
 
     initial_state = GameState(
         top=top,

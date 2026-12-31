@@ -47,7 +47,7 @@ are normalized into the NamedTuple at the boundary (see §4).
 
 ### The data model (`app/models/level.py`)
 
-- `BlockType(str, Enum)` — the canonical cell-type enum (12 values; per-layer
+- `BlockType(str, Enum)` — the canonical cell-type enum (13 values; per-layer
   validity is in `game-mechanics.md`).
 - `Face(str, Enum)` — `UP/NORTH/SOUTH/EAST/WEST`, the spikeable faces.
 - `BlockSpec(BaseModel)` — the structured per-cell config object. It is
@@ -147,22 +147,31 @@ hashable. Any new config field added to `Cell` must be an **immutable** type
 
 ### Inside a move (`_apply_move`)
 
-1. `_compute_destination` computes where the pushed block ends up, handling
-   one-step (two for `ICE`) movement, **ice sliding** (loop until a stop condition), and the
-   *geometry* of spike encounters. Returns a tagged result:
-   `("LAND"|"FALL"|"SPIKE"|"FLOOR_SPIKE", row, col)` or `None`.
+`_apply_move` moves the pushed block with `_move_block`, then plays out whatever it
+sets off. It keeps a list of effects still to happen, next one last:
+
+1. When a block stops, look for a `BUMPER` straight ahead, then for a `SPREAD` on each
+   side, in `SPREAD_SIDES` order.
+2. A bump moves one block, 1 step. A burst moves every other movable block touching the
+   `SPREAD`, all before any of them sets off more. Each `SPREAD` fires at most once.
+3. Each moved block's own effects are followed to their end before the next one's. This
+   order can change the result, so it has to match the Godot game.
+4. No-op rejection: if the final state equals the old one, return `None`.
+
+`_move_block` moves one block without setting anything off:
+
+1. `_compute_destination` computes where it ends up, handling steps, **ice sliding**
+   (loop until a stop condition), and the *geometry* of spike encounters. Returns a
+   tagged result: `("LAND"|"FALL"|"SPIKE"|"FLOOR_SPIKE", row, col)` or `None`.
 2. Resolve by tag:
    - `FALL` → hole fill (`holes_filled`/`ice_holes_filled`) or quicksand
      increment.
-   - `LAND` → place the block, then `_resolve_bumper` (BUMPER chains recurse
-     through `_apply_move`).
+   - `LAND` → place the block. Only this can set off a `BUMPER` or `SPREAD`.
    - `SPIKE` → `_resolve_spike_collision` (destroy struck face if able; consume
      block per `is_destroyed_by_spike`; a fully de-spiked spike becomes
      `MOVE_ONE`).
    - `FLOOR_SPIKE` → `_resolve_floor_spike_collision` (same logic vs a
      ground-level spike's top face; records `floor_spikes_destroyed`).
-3. No-op rejection: if the new state equals the old one (`_key()` compare),
-   return `None`.
 
 ### `GameState`
 

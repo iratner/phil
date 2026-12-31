@@ -74,7 +74,6 @@ class BlockType(str, Enum):
     Interaction: when a block stops next to it, on any side, every *other* movable
     block touching it is shot straight away from it, as far as a push would send it.
     Each one fires at most once per player move.
-    The solver doesn't support these blocks yet.
     """
 
     SPIKE = "spike"

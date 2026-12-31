@@ -142,7 +142,7 @@ Win target.  Treated as walkable for flood-fill purposes (Phil can "enter" it).
   stops beside both, the bumper goes first.
 * **Each one fires at most once per player move.**  Without this, some layouts would
   go on forever, so anything that plays out moves must apply it.
-* Not in the solver yet: `solve()` raises `UnsupportedBlockError`.
+* A block stopped by a spike doesn't set one off, as with bumpers.
 
 ### SPIKE
 A spike block is a cube with up to **five independently spiked faces**: `UP`,
